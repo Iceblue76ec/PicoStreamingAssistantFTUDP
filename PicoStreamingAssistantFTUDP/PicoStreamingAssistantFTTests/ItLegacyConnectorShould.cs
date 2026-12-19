@@ -11,13 +11,14 @@ public class ItLegacyConnectorShould
 {
     private static LegacyConnector CreateConnector() => new(NullLogger.Instance, PicoPrograms.PicoConnect, port: 0);
 
-    private static byte[] BuildPacket(float weight, int size = LegacyConnector.MinimumPacketSize, byte trackingType = 2)
+    private static byte[] BuildPacket(float weight, int? size = null, byte trackingType = 2)
     {
-        byte[] packet = new byte[size];
-        if (size >= 3)
+        int packetSize = size ?? LegacyConnector.MinimumPacketSize;
+        byte[] packet = new byte[packetSize];
+        if (packetSize >= 3)
             packet[2] = trackingType;
 
-        if (size >= LegacyConnector.MinimumPacketSize)
+        if (packetSize >= LegacyConnector.MinimumPacketSize)
         {
             for (int i = 0; i < Pxr.BLEND_SHAPE_NUMS; i++)
                 BitConverter.TryWriteBytes(packet.AsSpan(24 + i * sizeof(float), sizeof(float)), weight);

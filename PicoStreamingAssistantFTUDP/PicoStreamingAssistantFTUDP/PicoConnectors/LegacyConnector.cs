@@ -1,6 +1,7 @@
 ﻿using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -13,12 +14,13 @@ namespace Pico4SAFTExtTrackingModule.PicoConnectors;
 public sealed partial class LegacyConnector : IPicoConnector
 {
     private const int DefaultPort = 29765;
-    private const int HeaderSize = 16;
-    private const int WeightOffset = HeaderSize + sizeof(long);
     private const int WeightBytes = Pxr.BLEND_SHAPE_NUMS * sizeof(float);
-    internal const int MinimumPacketSize = WeightOffset + WeightBytes; // 312 bytes
     private const int MaxPacketsPerBatch = 1024;
-    private const int SioUdpConnReset = -1744830452;
+
+    private static readonly int s_pxrHeaderSize = Unsafe.SizeOf<TrackingDataHeader>();
+    // Skip TrackingDataHeader and PxrFTInfo.timestamp (long) to reach blendShapeWeight.
+    private static readonly int s_weightOffset = s_pxrHeaderSize + sizeof(long);
+    internal static readonly int MinimumPacketSize = s_weightOffset + WeightBytes;
 
     private static readonly TimeSpan s_idleWaitTimeout = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_shutdownTimeout = TimeSpan.FromMilliseconds(200);
@@ -89,12 +91,6 @@ public sealed partial class LegacyConnector : IPicoConnector
             Session? session = null;
             try
             {
-                if (OperatingSystem.IsWindows())
-                {
-                    try { socket.IOControl((IOControlCode)SioUdpConnReset, [0, 0, 0, 0], null); }
-                    catch (SocketException) { }
-                }
-
                 socket.Bind(new IPEndPoint(IPAddress.Any, _port));
                 session = new Session(socket, (IPEndPoint)socket.LocalEndPoint!);
                 Volatile.Write(ref _session, session);
@@ -183,6 +179,7 @@ public sealed partial class LegacyConnector : IPicoConnector
                         break;
                     }
 
+                    // TrackingDataHeader.tracking_type (byte offset 2): 2 indicates face tracking data.
                     if (length >= 3 && buffer[2] != 2)
                         continue;
 
@@ -196,7 +193,7 @@ public sealed partial class LegacyConnector : IPicoConnector
                         continue;
                     }
 
-                    Buffer.BlockCopy(buffer, WeightOffset, batchWeights, 0, WeightBytes);
+                    Buffer.BlockCopy(buffer, s_weightOffset, batchWeights, 0, WeightBytes);
                     validCount++;
                 }
 
